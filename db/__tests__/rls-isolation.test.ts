@@ -169,4 +169,19 @@ describe("RLS isolation", () => {
       withTenant(tenantA.id, (tx) => tx.insert(departments).values({ tenantId: tenantB.id, name: "Smuggled" })),
     ).rejects.toThrow();
   });
+
+  it("every table in the public schema has RLS enabled", async () => {
+    // Catches exactly the gap that shipped platform_admins, support_agents,
+    // support_sla_policies, support_escalation_matrix, and
+    // support_saved_replies without RLS (fixed in 0023): those tables carry
+    // no tenant_id, so the withTenant-based tests above never touch them,
+    // and Supabase's REST API exposes any public-schema table with RLS
+    // disabled regardless of what app_runtime's own grants allow. A generic
+    // sweep over pg_tables catches the next table like this at test time
+    // instead of via a "Table publicly accessible" alert in production.
+    const rows = await adminDb.execute<{ tablename: string }>(
+      sql`select tablename from pg_tables where schemaname = 'public' and rowsecurity = false`,
+    );
+    expect(rows.map((r) => r.tablename)).toEqual([]);
+  });
 });
